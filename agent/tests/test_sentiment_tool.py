@@ -183,6 +183,7 @@ class TestSentimentTool:
         with patch("urllib.request.urlopen", return_value=type("m", (), {"read": lambda s: mock_data, "__enter__": lambda s: s, "__exit__": lambda s,*a: None})()):
             result = json.loads(tool.execute(mode="fear_greed_index"))
         assert result["ok"] is False
+        assert "value" not in result
 
     def test_fear_greed_string_value_parses(self):
         tool = SentimentTool()
@@ -190,6 +191,22 @@ class TestSentimentTool:
         with patch("urllib.request.urlopen", return_value=type("m", (), {"read": lambda s: mock_data, "__enter__": lambda s: s, "__exit__": lambda s,*a: None})()):
             result = json.loads(tool.execute(mode="fear_greed_index"))
         assert result["ok"] is True and result["value"] == 0
+
+
+    def test_zero_is_a_valid_observation_and_keeps_utc_date(self):
+        body = {"data": [{"value": "0", "timestamp": "1735689600"}]}
+        with patch("urllib.request.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value.read.return_value = json.dumps(body).encode()
+            result = json.loads(SentimentTool().execute(mode="fear_greed_index"))
+        assert result["value"] == 0
+        assert result["observed_at"] == "2025-01-01T00:00:00+00:00"
+        assert result["source"] == "alternative.me"
+
+    def test_invalid_index_or_date_never_becomes_a_reading(self):
+        for item in (None, {"value": True}, {"value": "-1"}, {"value": 101}, {"value": 1, "timestamp": "?"}):
+            with patch("urllib.request.urlopen") as urlopen:
+                urlopen.return_value.__enter__.return_value.read.return_value = json.dumps({"data": [item]}).encode()
+                assert not json.loads(SentimentTool().execute(mode="fear_greed_index"))["ok"]
 
     def test_sentiment_unicode(self):
         """Non-ASCII text should not crash."""
@@ -224,3 +241,10 @@ class TestSentimentTool:
         tool = SentimentTool()
         result = json.loads(tool.execute(mode=999))
         assert result["ok"] is False
+
+    def test_non_text_classification_does_not_leak_into_result(self):
+        with patch("urllib.request.urlopen") as urlopen:
+            item = {"value": "20", "value_classification": {"invalid": True}}
+            urlopen.return_value.__enter__.return_value.read.return_value = json.dumps({"data": [item]}).encode()
+            result = json.loads(SentimentTool().execute(mode="fear_greed_index"))
+        assert result["value"] == 20 and result["classification"] == "unknown"

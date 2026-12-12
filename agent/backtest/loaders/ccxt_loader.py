@@ -276,7 +276,9 @@ class DataLoader:
         """
         validate_date_range(start_date, end_date)
 
-        timeframe = _INTERVAL_MAP.get(interval, "1d")
+        if interval not in _INTERVAL_MAP:
+            raise ValueError(f"Unsupported CCXT interval: {interval!r}")
+        timeframe = _INTERVAL_MAP[interval]
         since_ms = int(pd.Timestamp(start_date).timestamp() * 1000)
         end_ms = int((pd.Timestamp(end_date) + pd.Timedelta(days=1)).timestamp() * 1000)
 
@@ -335,6 +337,8 @@ class DataLoader:
                     start_date=start_date, end_date=end_date,
                 )
                 if df is not None and not df.empty:
+                    if instrument_type == "spot" and ccxt_symbol.count("/") == 1:
+                        df.attrs["quote_currency"] = ccxt_symbol.split("/")[1]
                     if instrument_type == "swap":
                         # Old cache entries may contain a previous caller's brackets.
                         df = df.drop(

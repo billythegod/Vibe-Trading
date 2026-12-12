@@ -80,6 +80,16 @@ def test_api_lifespan_preserves_startup_and_shutdown_order(
 
     import api_server
 
+    from unittest.mock import Mock
+
+    from src.api import live_routes
+
+    # Desktop startup must never construct a broker or start a trading runner.
+    live = Mock()
+    for host in (api_server, live_routes):
+        monkeypatch.setattr(host, "_build_live_runner", live.build_runner)
+        monkeypatch.setattr(host, "_live_broker_adapter", live.broker)
+    monkeypatch.setattr("src.trading.service.place_order", live.place_order)
     events: list[str] = []
 
     monkeypatch.setattr(
@@ -128,6 +138,7 @@ def test_api_lifespan_preserves_startup_and_shutdown_order(
 
     asyncio.run(scenario())
 
+    assert live.mock_calls == []
     assert events == [
         "migration",
         "preflight",

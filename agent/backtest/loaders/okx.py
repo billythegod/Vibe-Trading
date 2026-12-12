@@ -215,6 +215,8 @@ class DataLoader:
                     start_date=start_date, end_date=end_date,
                 )
                 if df is not None and not df.empty:
+                    if symbol.count("-") == 1:
+                        df.attrs["quote_currency"] = symbol.split("-")[1]
                     result[symbol] = df
             except Exception as exc:
                 logger.warning("failed to fetch %s: %s", symbol, exc)

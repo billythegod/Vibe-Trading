@@ -108,3 +108,26 @@ it("downloads restored walk-forward CSV exports and hides them for other reports
   expect(screen.queryByRole("button",{name:"OOS CSV"})).not.toBeInTheDocument();
   expect(screen.queryByRole("button",{name:"Folds CSV"})).not.toBeInTheDocument();
 });
+
+
+it("keeps the factor label, minimum bars, policy and failure readable within a mobile row", async () => {
+  history.replaceState(null, "", "/?job=mobile");
+  mock.getResearchLabJob.mockResolvedValue({
+    id: "mobile", action: "factor_audit", status: "completed",
+    result: { kind: "factor_audit", count: 1, finding_count: 1, rows: [
+      { id: "gtja191_149", minimum_bars: 253, policy: "conditional_sample", valid: false, findings: ["Missing input"] },
+    ] },
+  });
+  render(<ResearchLab />, { wrapper: MemoryRouter });
+  const header = await screen.findByRole("rowheader", { name: "gtja191_149" });
+  const row = header.closest("tr")!;
+  const region = header.closest('[role="region"]')!;
+  expect(region).toHaveAttribute("tabindex", "0");
+  expect(region).toHaveAccessibleName("Research report");
+  expect(row).toHaveClass("grid", "sm:table-row");
+  expect(row).toHaveTextContent("253");
+  expect(row).toHaveTextContent("Conditional samples");
+  expect(row).toHaveTextContent("Failed");
+  expect(row).toHaveTextContent("Missing input");
+  expect(row.querySelectorAll("[aria-hidden=true]")).toHaveLength(3);
+});

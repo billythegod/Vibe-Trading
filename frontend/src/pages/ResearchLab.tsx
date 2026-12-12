@@ -189,6 +189,36 @@ function LabReport({ result }: { result: LabResult }) {
   const { t } = useTranslation();
   if (result.kind === "cost_sensitivity") return <><div className="overflow-x-auto"><table className="w-full text-start text-sm"><thead><tr>{(["scenario", "feeLevels", "slippageLevels", "return", "drawdown", "sharpe"] as const).map((key) => <th key={key} className="border-b p-2 text-start font-medium">{t(`researchLab.${key}`)}</th>)}</tr></thead><tbody>{result.rows.map((row) => <tr key={row.name}><td className="p-2">{row.name}</td><td className="p-2">{row.fee_multiplier}×</td><td className="p-2">{row.extra_slippage_bps}</td><td className="p-2">{percent(row.total_return)}</td><td className="p-2">{percent(row.max_drawdown)}</td><td className="p-2">{number(row.sharpe)}</td></tr>)}</tbody></table></div><p className="text-xs text-muted-foreground">{t("researchLab.breakEvenHint")} {result.break_even_brackets.length ? result.break_even_brackets.map((row) => `${row.fee_multiplier_interval.join("–")}× / ${row.extra_slippage_bps} bp`).join("; ") : t("researchLab.notBracketed")}</p></>;
   if (result.kind === "walk_forward") return <><p className="text-lg font-semibold">{t("researchLab.oosReturn")}: {percent(result.oos_total_return)}</p>{result.holdout && <p>{t("researchLab.holdoutReturn")}: {percent(result.holdout.total_return)}</p>}<div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{(["folds", "selected", "testPeriod", "return", "drawdown"] as const).map((key) => <th key={key} className="border-b p-2 text-start">{t(`researchLab.${key}`)}</th>)}</tr></thead><tbody>{result.folds.map((fold) => <tr key={fold.fold}><td className="p-2">{fold.fold}</td><td className="p-2">{JSON.stringify(fold.parameters)}</td><td className="p-2">{fold.test_start.slice(0, 10)} – {fold.test_end.slice(0, 10)}</td><td className="p-2">{percent(fold.test.metrics.total_return)}</td><td className="p-2">{percent(fold.test.metrics.max_drawdown)}</td></tr>)}</tbody></table></div><p className="text-xs text-muted-foreground">{t("researchLab.oosHint")}</p></>;
-  if (result.kind === "factor_audit") return <><p>{t("researchLab.checked")}: {result.count} · {t("researchLab.findings")}: {result.finding_count}</p><div className="max-h-[36rem] overflow-auto"><table className="w-full text-sm"><thead><tr>{(["factor", "minimumBars", "policy", "status"] as const).map((key) => <th key={key} className="border-b p-2 text-start">{t(`researchLab.${key}`)}</th>)}</tr></thead><tbody>{result.rows.map((row) => <tr key={row.id}><td className="p-2"><Link className="text-primary underline" to={`/alpha-zoo/${row.id}`}>{row.id}</Link></td><td className="p-2">{row.minimum_bars}</td><td className="p-2">{t(`researchLab.policy_${row.policy}`)}</td><td className="p-2">{t(row.valid ? "researchLab.passed" : "researchLab.failed")}{row.findings?.length ? <p className="mt-1 max-w-md text-xs text-muted-foreground">{row.findings.join("; ")}</p> : null}</td></tr>)}</tbody></table></div><p className="text-xs text-muted-foreground">{t("researchLab.auditHint")}</p></>;
+  if (result.kind === "factor_audit") return <>
+    <p>{t("researchLab.checked")}: {result.count} · {t("researchLab.findings")}: {result.finding_count}</p>
+    <div className="max-h-[36rem] overflow-auto" role="region" tabIndex={0} aria-label={t("researchLab.report")}>
+      <table className="block w-full text-sm sm:table">
+        <thead className="sr-only sm:not-sr-only sm:sticky sm:top-0 sm:bg-card"><tr>
+          {(["factor", "minimumBars", "policy", "status"] as const).map((key) =>
+            <th scope="col" key={key} className="border-b p-2 text-start">{t(`researchLab.${key}`)}</th>)}
+        </tr></thead>
+        <tbody className="block sm:table-row-group">
+          {result.rows.map((row) => <tr key={row.id}
+            className="grid gap-2 border-t py-3 [overflow-wrap:anywhere] sm:table-row">
+            <th scope="row" className="text-start font-medium sm:p-2">
+              <Link className="text-primary underline" to={`/alpha-zoo/${row.id}`}>{row.id}</Link>
+            </th>
+            {([
+              ["minimumBars", row.minimum_bars],
+              ["policy", t(`researchLab.policy_${row.policy}`)],
+              ["status", t(row.valid ? "researchLab.passed" : "researchLab.failed")],
+            ] as const).map(([key, value]) => <td key={key} className="sm:p-2">
+              <span className="me-2 text-xs text-muted-foreground sm:hidden" aria-hidden>{t(`researchLab.${key}`)}</span>
+              {value}
+              {key === "status" && !!row.findings?.length && <ul className="mt-1 max-w-md text-xs text-muted-foreground">
+                {row.findings.map((finding, index) => <li key={index}>{finding}</li>)}
+              </ul>}
+            </td>)}
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
+    <p className="text-xs text-muted-foreground">{t("researchLab.auditHint")}</p>
+  </>;
   return <><p className="font-semibold">{t(`researchLab.${result.evaluation_status}`)}</p><p>{t("researchLab.coverage")}: {percent(result.summary.evaluation_coverage)}</p>{result.reports.map((report) => <details key={report.case_id} className="rounded-lg border p-3"><summary className="cursor-pointer text-sm">{report.case_id}</summary><ul className="mt-3 space-y-2 text-xs">{report.verdicts.map((verdict, index) => <li key={index} className="border-t pt-2"><span className="font-medium">{verdict.status}</span> · {verdict.code}{verdict.detail && <p className="mt-1 text-muted-foreground">{verdict.detail}</p>}</li>)}</ul></details>)}</>;
 }

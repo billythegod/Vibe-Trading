@@ -41,7 +41,22 @@ boundary and build commands.
 
 ## Run from source
 
-From a complete Vibe-Trading checkout:
+On macOS, use a source checkout with Python 3.11 and a supported Node.js version.
+The desktop shell uses the native Electron runtime. Installation packages
+and the updater remain Windows-specific.
+
+```bash
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -e .
+cd frontend
+npm ci
+npm run build
+cd ../desktop/electron
+npm ci
+npm start
+```
+
+On Windows, run these commands from the checkout root.
 
 ```powershell
 python -m venv .venv
@@ -59,8 +74,8 @@ npm start
 ```
 
 `prepare:electron` uses bounded retries and the official checksum bundled with
-the pinned Electron package, then installs the verified Windows x64 runtime for
-the source lifecycle tests. The packaging command additionally requires a
+the pinned Electron package, then installs the verified source runtime for the host platform. Windows
+builds retain the pinned x64 target. The packaging command additionally requires a
 current `7z.exe`; it treats the pinned GTK NSIS asset as an archive and never
 executes its legacy self-extractor.
 
@@ -86,9 +101,10 @@ artifact mutation, concurrent journal creation, and failed-shutdown retry.
 Backend resolution is intentionally narrow. It checks an explicit
 `VIBE_TRADING_EXECUTABLE` override first, then exact application/resource
 locations used by packaged builds. In source mode only, it may use
-`.venv\Scripts\vibe-trading.exe` from an ancestor containing this project's
+`.venv\Scripts\vibe-trading.exe` on Windows or `.venv/bin/vibe-trading` on macOS
+from an ancestor containing this project's
 `pyproject.toml` (`[project].name = "vibe-trading-ai"`). Its final fallback is
-`vibe-trading.exe` on `PATH`; arbitrary ancestor directories and the drive root
+the platform command on `PATH`. Arbitrary ancestor directories and the drive root
 are never searched for executables. To select an explicit development backend:
 
 ```powershell

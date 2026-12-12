@@ -4,7 +4,8 @@
     "hk_equity": "XHKG",
     "ca_equity": "XTSE",
     "uk_equity": "XLON",
-    "jp_equity": "XTKS"
+    "jp_equity": "XTKS",
+    "sh_equity": "XSHG"
   },
   "legacy_intraday_sources": {
     "yahoo": {"timezone": "UTC", "timestamp_basis": "bar_open"}

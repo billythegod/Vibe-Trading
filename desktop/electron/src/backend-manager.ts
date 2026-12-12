@@ -52,6 +52,7 @@ export type BackendResolutionOptions = {
   allowSourceDiscovery: boolean;
   executableOverride?: string;
   pathEnvironment?: string;
+  platform?: NodeJS.Platform;
 };
 
 type WatchdogMessage = {
@@ -311,11 +312,15 @@ export function resolveBackend(options: BackendResolutionOptions): ResolvedBacke
   const configured = options.executableOverride;
   if (configured && existsSync(configured)) return commandBackend(configured);
 
-  for (const root of trustedPackagedRoots(options.appPath, options.resourcesPath)) {
-    const resolved = resolvePackagedBackend(root);
-    if (resolved) return resolved;
+  const windows = (options.platform ?? process.platform) === "win32";
+  if (windows) {
+    for (const root of trustedPackagedRoots(options.appPath, options.resourcesPath)) {
+      const resolved = resolvePackagedBackend(root);
+      if (resolved) return resolved;
+    }
   }
 
+  const command = windows ? "vibe-trading.exe" : "vibe-trading";
   if (options.allowSourceDiscovery) {
     const sourceRoots = new Set<string>();
     for (const start of [options.appPath, options.moduleDirectory]) {
@@ -324,7 +329,7 @@ export function resolveBackend(options: BackendResolutionOptions): ResolvedBacke
       if (sourceRoot) sourceRoots.add(sourceRoot);
     }
     for (const sourceRoot of sourceRoots) {
-      const candidate = path.join(sourceRoot, ".venv", "Scripts", "vibe-trading.exe");
+      const candidate = path.join(sourceRoot, ".venv", windows ? "Scripts" : "bin", command);
       if (existsSync(candidate)) return commandBackend(candidate);
     }
   }
@@ -332,7 +337,7 @@ export function resolveBackend(options: BackendResolutionOptions): ResolvedBacke
   for (const rawEntry of (options.pathEnvironment ?? "").split(path.delimiter)) {
     const entry = rawEntry.replaceAll('"', "").trim();
     if (!entry) continue;
-    const candidate = path.join(entry, "vibe-trading.exe");
+    const candidate = path.join(entry, command);
     if (existsSync(candidate)) return commandBackend(candidate);
   }
   return undefined;

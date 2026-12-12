@@ -11,6 +11,7 @@ to the free, no-auth alternative.me API.
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 import logging
 import urllib.request
 from typing import Any
@@ -92,19 +93,27 @@ def _fetch_fear_greed() -> dict[str, Any] | None:
         logger.debug("Fear & Greed fetch failed: %s", exc)
         return None
     data = body.get("data") if isinstance(body, dict) else None
-    if not data or not isinstance(data[0], dict):
+    if not isinstance(data, list) or not data or not isinstance(data[0], dict):
         return None
     item = data[0]
-    # A missing or unreadable reading is not 0, which would read as extreme fear.
-    try:
-        value = int(str(item["value"]).strip())
-    except (KeyError, TypeError, ValueError):
+    raw = str(item.get("value", "")).strip()
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 3 or int(raw) > 100:
         return None
-    if not 0 <= value <= 100:
-        return None
+    observed = None
+    if item.get("timestamp") is not None:
+        try:
+            stamp = int(str(item["timestamp"]))
+            if stamp <= 0:
+                return None
+            observed = datetime.fromtimestamp(stamp, timezone.utc).isoformat()
+        except (ValueError, OverflowError, OSError):
+            return None
+    label = item.get("value_classification")
     return {
-        "value": value,
-        "classification": item.get("value_classification", "unknown"),
+        "value": int(raw),
+        "classification": label.strip() if isinstance(label, str) and label.strip() else "unknown",
+        "source": "alternative.me",
+        "observed_at": observed,
     }
 
 

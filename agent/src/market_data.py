@@ -112,10 +112,17 @@ def detect_source(code: str) -> str:
 
 
 def normalize_crypto_symbol(code: str) -> str:
-    """Normalize USDT spot aliases without changing the requested quote asset."""
+    """Canonicalize stablecoin spot pairs while preserving the quote asset."""
     cleaned = code.strip().upper()
-    match = re.fullmatch(r"((?!\d+[-/]?USDT)[A-Z0-9]{2,})[-/]?USDT", cleaned)
-    return f"{match.group(1)}-USDT" if match else code
+    match = re.fullmatch(r"([A-Z0-9]+)([-/]?)(USDT|USDC|BUSD)", cleaned)
+    if not match or match[1].isdigit() or (not match[2] and len(match[1]) < 2):
+        return code
+    return f"{match[1]}-{match[3]}"
+
+
+def is_stablecoin_spot(code: str) -> bool:
+    """Return whether a supported spot pair requires a non-USD stablecoin quote."""
+    return normalize_crypto_symbol(code).endswith(("-USDT", "-USDC", "-BUSD"))
 
 
 def get_loader(source: str):
@@ -444,12 +451,19 @@ def _fetch_market_data_direct(
                 continue
             attempted_providers.add(serving_source)
             attempt_symbols = remaining
+            if market == "crypto" and serving_source == "yfinance":
+                # The adapter maps stablecoin tickers to USD, including when
+                # the registry substitutes it for an unavailable provider.
+                record([s for s in remaining if is_stablecoin_spot(s)], serving_source, "quote_mismatch")
+                attempt_symbols = [s for s in remaining if not is_stablecoin_spot(s)]
+                if not attempt_symbols:
+                    continue
             fetch_options: dict[str, str] = {}
             if adjustment is not None:
-                routes = {symbol: _raw_route(loader_cls, serving_source, market, symbol) for symbol in remaining}
+                routes = {symbol: _raw_route(loader_cls, serving_source, market, symbol) for symbol in attempt_symbols}
                 record([symbol for symbol, route in routes.items() if route is None],
                        serving_source, "adjustment_unsupported")
-                attempt_symbols = [symbol for symbol in remaining if routes[symbol] is not None]
+                attempt_symbols = [symbol for symbol in attempt_symbols if routes[symbol] is not None]
                 if not attempt_symbols:
                     continue
                 if "request" in routes.values():
@@ -457,7 +471,10 @@ def _fetch_market_data_direct(
             try:
                 loader = loader_cls()
                 # Weekly and monthly bars are built from daily ones (#1479).
-                loader_symbols = {symbol: normalize_crypto_symbol(symbol) for symbol in attempt_symbols}
+                loader_symbols = {
+                    symbol: normalize_crypto_symbol(symbol) if market == "crypto" and serving_source != "local" else symbol
+                    for symbol in attempt_symbols
+                }
                 from src.data_gateway.reads import managed_reader
 
                 fetch = loader.fetch
@@ -499,6 +516,15 @@ def _fetch_market_data_direct(
                 for symbol in rejected:
                     partial.pop(symbol)
                 record(rejected, serving_source, "adjustment_unsupported")
+            if market == "crypto" and serving_source != "local":
+                for symbol in list(partial):
+                    actual = getattr(partial[symbol], "attrs", {}).get("quote_currency")
+                    if actual and is_stablecoin_spot(symbol):
+                        expected = normalize_crypto_symbol(symbol).rsplit("-", 1)[1]
+                        if str(actual).strip().upper() != expected:
+                            partial.pop(symbol)
+                            rejected.append(symbol)
+                            record([symbol], serving_source, "quote_mismatch")
             for symbol in attempt_symbols:
                 if symbol not in partial and symbol not in rejected:
                     failure = getattr(loader, "fetch_errors", {}).get(loader_symbols[symbol], "no_data")

@@ -86,7 +86,20 @@ try {
     "packaged mode must not search source ancestors even when a marker exists",
   );
 
+  const macExecutable = await makeExecutable("marked-source/.venv/bin/vibe-trading");
+  const macPath = await makeExecutable("path-bin/vibe-trading");
+  const mac = options({
+    platform: "darwin",
+    resourcesPath: packagedResources,
+    appPath: path.join(sourceRoot, "desktop/electron"),
+    pathEnvironment: path.dirname(macPath),
+  });
+  assertResolution(resolveBackend(mac), macExecutable, "macOS source environment");
+  assertResolution(resolveBackend({ ...mac, allowSourceDiscovery: false }), macPath, "macOS PATH");
+
   console.log(JSON.stringify({
+    macSource: true,
+    macPath: true,
     explicitOverride: true,
     exactPackagedResource: true,
     markedSourceRoot: true,
@@ -103,6 +116,7 @@ function options(overrides) {
     appPath: path.join(testRoot, "empty-app"),
     resourcesPath: path.join(testRoot, "empty-resources"),
     moduleDirectory: path.join(testRoot, "empty-module"),
+    platform: "win32",
     allowSourceDiscovery: true,
     pathEnvironment: "",
     ...overrides,

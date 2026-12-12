@@ -7,13 +7,13 @@ import math
 import re
 import time
 
+from .calendars import DAILY_ONLY
 from .scheduling import background
 
 history_context = ContextVar("history_context", default=None)
 INTERVAL_MINUTES = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1H": 60, "4H": 240, "1D": 1440}
 INTERVALS = (*INTERVAL_MINUTES, "1W", "1M")
 _VERIFIED_MINUTES = {"5m", "15m", "30m", "1H"}
-_DAILY_ONLY = {"tencent", "pykrx", "b3_cotahist"}
 
 
 class HistoryPaused(Exception):
@@ -47,7 +47,7 @@ def inventory():
         if name in {"yahoo", "yfinance"}:
             # Both legacy loaders map 4H to 1H, which is not a 4H dataset.
             known = [item for item in known if item != "4H"]
-        if name in _DAILY_ONLY:
+        if name in DAILY_ONLY:
             known = ["1D", "1W", "1M"]
         if name == "baostock":
             known = ["5m", "15m", "30m", "1H", "1D", "1W", "1M"]
@@ -79,7 +79,7 @@ def market_for(symbol):
 def candidates(symbol, interval, source="auto"):
     """Reuse compatible configured ordering; explicit no-fallback sources stay strict."""
     from backtest.loaders import registry
-    from src.market_data import detect_source
+    from src.market_data import detect_source, is_stablecoin_spot
 
     registry._ensure_registered()
     if source not in registry.VALID_SOURCES or source == "local":
@@ -105,6 +105,7 @@ def candidates(symbol, interval, source="auto"):
         item
         for item in order
         if item != "local"
+        and not (item == "yfinance" and market == "crypto" and is_stablecoin_spot(symbol))
         and item in profiles
         and (profiles[item]["intervals"] is None or interval in profiles[item]["intervals"])
     ]
@@ -299,9 +300,10 @@ def _normalize(rows, symbol, start, end, interval, provenance, market):
         # Every label carries its offset and the loader declared the clock.
         meta.update(timezone=provenance["timezone"], timestamp_basis="bar_open")
     if market != "crypto":
-        from .calendars import validate
+        from .calendars import calendar_market, validate
 
-        output, calendar_meta = validate(output, market, start, end, interval, provenance)
+        calendar = calendar_market(market, symbol, interval, provenance)
+        output, calendar_meta = validate(output, calendar, start, end, interval, provenance)
         meta.update(calendar_meta)
     return output, meta
 
@@ -315,9 +317,9 @@ def fetch_chunk(symbol, start, end, interval):
     requested, expected = context.get("source", "auto"), context.get("expected")
     market = market_for(symbol)
     if (date.fromisoformat(end) - date.fromisoformat(start)).days < 7:
-        from .calendars import schedule
+        from .calendars import schedule, session_market
 
-        found = schedule(market, start, end)
+        found = schedule(session_market(market, symbol), start, end)
         if found is not None and found[2].empty:
             import exchange_calendars
 

@@ -130,7 +130,8 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
     """
     from backtest.loaders import registry
     from backtest.loaders.base import source_interval
-    from src.market_data import data_market, detect_source, fetch_market_data_json
+    from .calendars import DAILY_ONLY, calendar_market
+    from src.market_data import data_market, detect_source, fetch_market_data_json, is_stablecoin_spot
 
     registry._ensure_registered()
     requested = params.get("source", "auto")
@@ -139,6 +140,8 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
     coverage = {}
     calendar_schedules = {}
     attempted_symbols = {}
+    interval = params.get("interval", "1D")
+    daily = source_interval(interval).lower() in {"1d", "d", "day", "daily"}
     markets_by_code = {}
     for symbol in params["codes"]:
         try:
@@ -155,7 +158,8 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
             continue
         if code in provenance:
             coverage[code] = describe_coverage(
-                combined[code], params, market, provenance.get(code, {}), calendar_schedules
+                combined[code], params, calendar_market(market, code, interval, provenance.get(code)),
+                provenance.get(code, {}), calendar_schedules
             )
             diagnostics[code] = []
             continue
@@ -166,9 +170,23 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
         override = registry.get_source_order_override(market)
         if requested == "auto" and not strict and override is not None and first in override:
             baseline = list(override)
+        # Only the history downloader implements BaoStock minutes.
+        preferred = baseline[0] if baseline else first
+        excluded = {}
+        for name in baseline:
+            if name == "yfinance" and market == "crypto" and is_stablecoin_spot(code):
+                excluded[name] = "quote_mismatch"
+            elif name == "sina" and market not in getattr(registry.LOADER_REGISTRY.get(name), "markets", {market}):
+                excluded[name] = "unsupported_market"
+            elif not daily and (name in DAILY_ONLY or name == "baostock"):
+                excluded[name] = "interval_mismatch"
+        baseline = [name for name in baseline if name not in excluded]
         candidates = gateway.router.order(scope, baseline) if requested == "auto" and not strict else baseline
         found = False
-        diagnostics[code] = []
+        diagnostics[code] = [
+            {"source": name, "reason": reason} for name, reason in excluded.items()
+            if not candidates or name == requested
+        ]
         deferred_admissions = []
 
         # A single bounded half-open probe runs only after all ordinary routes.
@@ -206,6 +224,7 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
                         and symbol not in provenance
                         and (source, symbol) not in attempted_symbols
                         and markets_by_code.get(symbol) == market
+                        and not (source == "yfinance" and market == "crypto" and is_stablecoin_spot(symbol))
                         and (requested != "auto" or detect_source(symbol) == first)
                     ],
                 ][:batch_size]
@@ -298,13 +317,15 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
                         **stamp,
                         "requested_source": requested,
                         "detected_source": first,
-                        "fallback_used": stamp.get("fallback_used", False) or source != first,
+                        "fallback_used": stamp.get("fallback_used", False) or source != preferred or source != candidates[0],
                     }
                 alias = code.split(":", 1)[1] if code.startswith("local:") else code
                 if alias not in result:
                     attempts = result.get("_diagnostics", {}).get(code, {}).get("attempts", [])
                     reason = (
-                        "adjustment_unsupported"
+                        "quote_mismatch"
+                        if any(a.get("reason") == "quote_mismatch" for a in attempts)
+                        else "adjustment_unsupported"
                         if attempts and all(a.get("reason") == "adjustment_unsupported" for a in attempts)
                         else "source_busy"
                         if any(a.get("reason") == "source_busy" for a in attempts)
@@ -315,7 +336,8 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
                     diagnostics[code].append({"source": source, "reason": reason})
                     continue
                 coverage[code] = describe_coverage(
-                    result[alias], params, market, provenance.get(code, {}), calendar_schedules
+                    result[alias], params, calendar_market(market, alias, interval, provenance.get(alias)),
+                    provenance.get(alias, {}), calendar_schedules
                 )
                 # Preserve normalization/caliber warnings from the existing layer.
                 for key, value in result.items():
@@ -405,6 +427,12 @@ def describe_coverage(value, params, market, provenance=None, schedules=None):
         and not result["sampled"]
         and params["end_date"] < datetime.now(timezone.utc).date().isoformat()
     ):
+        if market == "sh_equity" and rows and not stamps and not any(
+            isinstance(row, dict) and row.get("time") for row in rows
+        ):
+            # An undated batch cannot match a session. Fail before loading the calendar.
+            result.update(status="partial", coverage_verified=False, reason="Missing bar timestamps")
+            return result
         from .calendars import schedule, validate, CalendarCoverageError
 
         schedules = schedules if schedules is not None else {}

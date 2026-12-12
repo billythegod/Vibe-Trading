@@ -3,7 +3,13 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { acquireVerifiedArchive } from "./prepare-electron.mjs";
+import { acquireVerifiedArchive, sourceRuntime } from "./prepare-electron.mjs";
+
+assert.deepEqual(sourceRuntime("darwin", "arm64"), {
+  platform: "darwin", arch: "arm64", executableName: "Electron.app/Contents/MacOS/Electron",
+});
+assert.equal(sourceRuntime("win32", "arm64").arch, "x64");
+assert.equal(sourceRuntime("linux", "x64").executableName, "electron");
 
 const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), "vibe-electron-preparation-"));
 try {

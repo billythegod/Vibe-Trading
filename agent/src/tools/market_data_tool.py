@@ -132,7 +132,7 @@ class MarketDataTool(FileBoundTool, BaseTool):
                     "and the market quotes opt-in; no fallback either way); "
                     "'longbridge' for US/HK via Longbridge OpenAPI (needs credentials). "
                     "Free: yfinance/yahoo (US/HK/JP/CA; .T, .TO/.V), "
-                    "okx/ccxt/binance (crypto), baostock/tencent/eastmoney/sina/akshare "
+                    "okx/ccxt/binance (crypto), sina (US equities), baostock/tencent/eastmoney/akshare "
                     "(A-shares), futu (HK/A via local FutuOpenD), pykrx "
                     "(KRX daily bars for .KS/.KQ; optional package, else Korea falls back to yahoo). "
                     "Key-gated: tushare (A-shares), finnhub/alphavantage/tiingo/fmp (US/global). "

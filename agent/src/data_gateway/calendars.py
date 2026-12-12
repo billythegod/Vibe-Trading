@@ -8,6 +8,11 @@ from pathlib import Path
 _POLICY = json.loads(Path(__file__).with_name("calendars.json").read_text())
 
 
+DAILY_ONLY = frozenset(
+    name for name, clock in _POLICY["intraday_sources"].items() if clock.get("intraday") is False
+)
+
+
 class CalendarCoverageError(ValueError):
     """Observed timestamps do not match the requested exchange grid."""
 
@@ -80,6 +85,22 @@ def intraday_source_names():
     return set(_POLICY["intraday_sources"])
 
 
+def session_market(market: str, symbol: str) -> str:
+    """Resolve the venue for a trading day, independent of candle timestamps."""
+    if market == "a_share" and symbol.upper().endswith((".SH", ".SS")):
+        return "sh_equity"
+    return market
+
+
+def calendar_market(market: str, symbol: str, interval: str, provenance: dict | None = None) -> str:
+    """Use Shanghai sessions for dated labels and explicitly timed bar opens."""
+    stamp = provenance or {}
+    timed_open = stamp.get("timestamp_basis") == "bar_open" and stamp.get("timezone")
+    if interval in {"1D", "1W", "1M"} or timed_open:
+        return session_market(market, symbol)
+    return market
+
+
 def schedule(market, start, end):
     """Build just the requested session range without global factory caching.
 
@@ -101,7 +122,15 @@ def schedule(market, start, end):
     lower, upper = pd.Timestamp(start), pd.Timestamp(end)
     # Padding permits an all-weekend/holiday request; never create the default
     # multi-decade calendar or its materialized all-minutes property.
-    calendar = calendar_type(start=lower - timedelta(days=7), end=upper + timedelta(days=7), side="left")
+    first, last = lower - timedelta(days=7), upper + timedelta(days=7)
+    if name == "XSHG":
+        # The provider ships finite holiday tables. A missing year must
+        # remain unverified, and padding must stay inside those tables.
+        earliest, latest = calendar_type.bound_min(), calendar_type.bound_max()
+        if lower < earliest or upper > latest:
+            return None
+        first, last = max(first, earliest), min(last, latest)
+    calendar = calendar_type(start=first, end=last, side="left")
     return name, str(calendar.tz), calendar.schedule.loc[start:end].copy()
 
 

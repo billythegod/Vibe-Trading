@@ -115,3 +115,58 @@ def test_closed_interval_needs_no_source_and_does_not_fabricate_price(monkeypatc
     values, meta = fetch_chunk("AAPL.US", "2026-11-14", "2026-11-15", "1m")
     assert values == [] and meta["source"] is None and meta["coverage_verified"]
     assert meta["coverage"] == "exchange_closed_interval"
+
+
+def test_shanghai_hourly_break_is_checked_only_for_known_open_times():
+    from src.data_gateway.calendars import calendar_market
+    from src.data_gateway.historical import describe_coverage
+
+    provenance = {"source": "yahoo", "timestamp_basis": "bar_open", "timezone": "UTC"}
+    market = calendar_market("a_share", "600519.SH", "1H", provenance)
+    assert market == "sh_equity"
+    assert calendar_market("a_share", "000001.SZ", "1H", provenance) == "a_share"
+    day = "2026-12-07"
+    params = {"start_date": day, "end_date": day, "interval": "1H"}
+
+    def coverage(times):
+        return describe_coverage(rows([f"{day}T{t}:00" for t in times]), params, market, provenance)
+
+    assert coverage(["01:30", "02:30", "05:00", "06:00"])["status"] == "verified"
+    shifted = coverage(["01:30", "02:30", "03:30", "04:30", "05:30", "06:30"])
+    assert shifted["status"] == "partial"
+    assert "XSHG" in shifted["reason"]
+
+
+@pytest.mark.parametrize("interval", ["5m", "1H"])
+def test_shanghai_closed_day_needs_no_intraday_probe(monkeypatch, interval):
+    monkeypatch.setattr("src.data_gateway.get_gateway", lambda: pytest.fail("closed day contacted a provider"))
+    values, meta = fetch_chunk("600519.SH", "2025-06-08", "2025-06-08", interval)
+    assert values == [] and meta["source"] is None and meta["calendar"] == "XSHG"
+    assert meta["coverage_verified"] and meta["coverage"] == "exchange_closed_interval"
+
+
+def test_shanghai_rows_without_timestamps_skip_calendar_loading(monkeypatch):
+    from src.data_gateway.historical import describe_coverage
+
+    def unexpected_schedule(*args):
+        pytest.fail("Cannot match an undated bar to an exchange session")
+
+    monkeypatch.setattr("src.data_gateway.calendars.schedule", unexpected_schedule)
+    params = {"start_date": "2025-06-09", "end_date": "2025-06-09", "interval": "1H"}
+    result = describe_coverage([{"close": 10}], params, "sh_equity")
+    assert result["status"] == "partial" and not result["coverage_verified"]
+
+
+def test_shanghai_history_accepts_local_opens_but_rejects_lunch_bars():
+    from src.data_gateway.history_router import _normalize
+
+    day = "2025-06-09"
+    source = {"source": "yahoo", "timestamp_basis": "bar_open", "timezone": "Asia/Shanghai"}
+    args = ("600519.SH", day, day, "1H", source, "a_share")
+    sample = rows([f"{day}T{time}:00+08:00" for time in ("09:30", "10:30", "13:00", "14:00")])
+    _, meta = _normalize(sample, *args)
+    assert meta["calendar"] == "XSHG" and meta["coverage_verified"]
+    assert meta["timezone"] == "Asia/Shanghai" and meta["timestamp_basis"] == "bar_open"
+    sample[2]["trade_date"] = f"{day}T12:30:00+08:00"
+    with pytest.raises(CalendarCoverageError, match="XSHG"):
+        _normalize(sample, *args)
